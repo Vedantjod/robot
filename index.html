@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<h3>Draw path (robot starts facing up)</h3>
+<canvas id="c" width="300" height="400" style="touch-action:none"></canvas><br>
+<button id="connect">Connect</button>
+<button id="send">Send</button>
+<button id="reset">Clear</button>
+<p id="msg"></p>
+<script>
+const COLS = 3, ROWS = 4;               // your tape grid
+const g = c.getContext('2d');
+const px = x => 50 + x * 100, py = y => c.height - 50 - y * 100;
+let path = [], ch;
+
+function draw() {
+  g.clearRect(0, 0, c.width, c.height);
+  for (let x = 0; x < COLS; x++)
+    for (let y = 0; y < ROWS; y++) {
+      g.beginPath(); g.arc(px(x), py(y), 8, 0, 7); g.fill();
+    }
+  g.beginPath();
+  path.forEach(p => g.lineTo(px(p.x), py(p.y)));
+  g.lineWidth = 5; g.strokeStyle = 'red'; g.stroke();
+  if (path[0]) g.fillText('START', px(path[0].x) + 10, py(path[0].y) + 20);
+}
+
+function add(e) {
+  const r = c.getBoundingClientRect();
+  const x = Math.round((e.clientX - r.left - 50) / 100);
+  const y = Math.round((c.height - 50 - (e.clientY - r.top)) / 100);
+  if (x < 0 || x >= COLS || y < 0 || y >= ROWS || path.length >= 30) return;
+  const last = path.at(-1), prev = path.at(-2);
+  if (last) {
+    if (Math.abs(x - last.x) + Math.abs(y - last.y) !== 1) return; // neighbours only
+    if (prev && prev.x === x && prev.y === y) return;             // no U-turn
+    if (!prev && y < last.y) return;                              // can't start backwards
+  }
+  path.push({x, y});
+  draw();
+}
+
+c.onpointerdown = add;
+c.onpointermove = e => { if (e.buttons) add(e); };
+reset.onclick = () => { path = []; draw(); };
+
+connect.onclick = async () => {
+  const d = await navigator.bluetooth.requestDevice(
+    {acceptAllDevices: true, optionalServices: [0xFFE0]});
+  const s = await (await d.gatt.connect()).getPrimaryService(0xFFE0);
+  ch = await s.getCharacteristic(0xFFE1);
+  msg.textContent = 'Connected';
+};
+
+send.onclick = async () => {
+  if (!ch || path.length < 2) { msg.textContent = 'Connect and draw first'; return; }
+  const text = path.map(p => `${p.x}${p.y}`).join('') + '\n';
+  for (let i = 0; i < text.length; i += 20)
+    await ch.writeValue(new TextEncoder().encode(text.slice(i, i + 20)));
+  msg.textContent = 'Sent';
+};
+draw();
+</script>
